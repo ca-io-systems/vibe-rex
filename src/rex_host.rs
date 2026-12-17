@@ -491,20 +491,15 @@ fn input_loop(mut ctl: Control, mut from_tab: UnixStream, sid: &str, bid: &str) 
         from_tab.read_exact(&mut payload)?;
         from_tab.set_read_timeout(Some(Duration::from_secs(2)))?;
         match head[0] {
+            // Each waits for its reply: Rex runs requests side by side, so
+            // keys sent without waiting can reach the program out of order.
             INPUT => {
                 let data = String::from_utf8_lossy(&payload).into_owned();
-                let id = ctl.send(
-                    "block.method",
-                    json!({ "session_id": sid, "block_id": bid, "method": "write", "args": { "data": data } }),
-                )?;
-                let _ = id;
-                ctl.drain()?;
+                ctl.block_method(sid, bid, "write", json!({ "data": data }))?;
             }
             RESIZE if payload.len() >= 8 => {
                 let v = |i: usize| u16::from_le_bytes([payload[i], payload[i + 1]]);
-                let args = size_args(v(0), v(2), v(4), v(6));
-                ctl.send("block.method", json!({ "session_id": sid, "block_id": bid, "method": "resize", "args": args }))?;
-                ctl.drain()?;
+                ctl.block_method(sid, bid, "resize", size_args(v(0), v(2), v(4), v(6)))?;
             }
             _ => {}
         }
@@ -648,7 +643,7 @@ mod tests {
         let spawn = Spawn {
             id,
             program: "/bin/sh".into(),
-            args: vec!["-c".into(), "printf 'READY\\n'; read x; echo \"got:$x\"; stty size; sleep 30".into()],
+            args: vec!["-c".into(), "printf 'READY\\n'; read x; echo \"got:$x\"; read y; echo \"y:$y\"; stty size; sleep 30".into()],
             cwd: Some("/tmp".into()),
             drain_on_exit: true,
             env: vec![("TERM_PROGRAM".into(), "gx".into())],
@@ -668,8 +663,15 @@ mod tests {
         input.write_all(&frame(RESIZE, &p)).unwrap();
         std::thread::sleep(Duration::from_millis(300));
         input.write_all(&frame(INPUT, b"hello\r")).unwrap();
+        // One key per frame, as fast as they come: they must arrive in order.
+        let keys = "abcdefghijklmnopqrstuvwxyz0123456789";
+        for k in keys.bytes() {
+            input.write_all(&frame(INPUT, &[k])).unwrap();
+        }
+        input.write_all(&frame(INPUT, b"\r")).unwrap();
         let seen = read_until(&mut out, "30 100");
         assert!(seen.contains("got:hello"), "{seen}");
+        assert!(seen.contains(&format!("y:{keys}")), "{seen}");
         // A second tab with the same id connects back to the same block.
         drop((out, input));
         let (mut again, _in2) = connect_shell(&spawn).expect("reconnect");
