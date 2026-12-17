@@ -217,14 +217,28 @@ impl Control {
         r
     }
 
-    /// The `vibe` session, made if there isn't one.
+    /// The `vibe` session, made if there isn't one, with this connection
+    /// attached to it (most session methods need that).
     fn session(&mut self) -> io::Result<String> {
         let list = self.call("session.list", json!({}))?;
-        if let Some(s) = list["sessions"].as_array().and_then(|a| a.iter().find(|s| s["label"] == SESSION_LABEL)) {
-            return Ok(s["session_id"].as_str().unwrap_or_default().to_string());
-        }
-        let made = self.call("session.create", json!({ "label": SESSION_LABEL }))?;
-        made["session_id"].as_str().map(str::to_string).ok_or_else(|| io::Error::other("session.create gave no id"))
+        let found = list["sessions"]
+            .as_array()
+            .and_then(|a| a.iter().find(|s| s["label"] == SESSION_LABEL))
+            .and_then(|s| s["session_id"].as_str())
+            .map(str::to_string);
+        let sid = match found {
+            Some(sid) => sid,
+            None => {
+                let made = self.call("session.create", json!({ "label": SESSION_LABEL }))?;
+                made["session_id"].as_str().map(str::to_string).ok_or_else(|| io::Error::other("session.create gave no id"))?
+            }
+        };
+        self.attach(&sid)?;
+        Ok(sid)
+    }
+
+    fn attach(&mut self, sid: &str) -> io::Result<()> {
+        self.call("session.attach", json!({ "session_id": sid })).map(drop)
     }
 
     /// The block labelled for tab `id`, if it's still running.
@@ -351,7 +365,6 @@ pub fn connect_shell(spawn: &Spawn) -> io::Result<(UnixStream, UnixStream)> {
         Some(bid) => bid,
         None => ctl.new_block(&sid, spawn)?,
     };
-    ctl.call("session.attach", json!({ "session_id": sid }))?;
     // Take the block so it follows this tab's size.
     let _ = ctl.call("session.own_block", json!({ "session_id": sid, "block_ids": [bid], "mode": "take" }));
     let _ = ctl.block_method(&sid, &bid, "resize", size_args(spawn.cols, spawn.rows, spawn.cell_w, spawn.cell_h));
@@ -411,15 +424,13 @@ fn open_data(ticket: &str) -> io::Result<Ws> {
 /// the server's copy of the screen and scrollback, and drop the output that
 /// arrived while that was read (the repaint already has it).
 fn data_loop(mut ws: Ws, mut out: UnixStream, sid: &str, bid: &str) -> io::Result<()> {
-    // Its own control connection, never attached, so no events pile up on it.
-    let mut ctl: Option<Control> = None;
     loop {
         match ws.read() {
             Ok(Message::Binary(b)) if b.starts_with(SNAPSHOT_MAGIC) => {
-                if ctl.is_none() {
-                    ctl = Control::connect().ok();
-                }
-                let Some(c) = ctl.as_mut() else { continue };
+                // A control connection just for this read, so events don't
+                // pile up on one that's idle between snapshots.
+                let Ok(mut c) = Control::connect() else { continue };
+                c.attach(sid)?;
                 let screen = c.format_vt(sid, bid)?;
                 out.write_all(RESET)?;
                 out.write_all(screen.as_bytes())?;
@@ -524,7 +535,12 @@ pub fn kill(id: u64) {
 fn close_block(id: u64, known: Option<Tab>) {
     let Ok(mut ctl) = Control::connect() else { return };
     let (sid, bid) = match known {
-        Some(t) => (t.sid, Some(t.bid)),
+        Some(t) => {
+            if ctl.attach(&t.sid).is_err() {
+                return;
+            }
+            (t.sid, Some(t.bid))
+        }
         None => match ctl.session() {
             Ok(sid) => {
                 let bid = ctl.find_block(&sid, id).ok().flatten();
@@ -566,6 +582,7 @@ pub fn shell_pid(id: u64) -> Option<i32> {
         return Some(pid);
     }
     let mut ctl = Control::connect().ok()?;
+    ctl.attach(&tab.sid).ok()?;
     let deadline = Instant::now() + Duration::from_secs(5);
     let pid = loop {
         let p = ctl.block_method(&tab.sid, &tab.bid, "process", json!({})).ok()?;
@@ -600,6 +617,79 @@ mod tests {
     fn labels_round_trip() {
         assert_eq!(label(42), "vibe-42");
         assert_eq!(label(42).strip_prefix(LABEL_PREFIX).and_then(|s| s.parse::<u64>().ok()), Some(42));
+    }
+
+    /// Against a live Rex server: `cargo test rex_host -- --ignored`.
+    #[test]
+    #[ignore]
+    fn round_trip_through_a_live_server() {
+        fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
+            let mut f = vec![kind];
+            f.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            f.extend_from_slice(payload);
+            f
+        }
+        fn read_until(out: &mut UnixStream, want: &str) -> String {
+            out.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !String::from_utf8_lossy(&seen).contains(want) {
+                let n = out.read(&mut buf).expect("output");
+                assert!(n > 0, "stream ended before {want:?}: {}", String::from_utf8_lossy(&seen));
+                seen.extend_from_slice(&buf[..n]);
+            }
+            String::from_utf8_lossy(&seen).into_owned()
+        }
+        let id: u64 = rand::random::<u32>() as u64;
+        let spawn = Spawn {
+            id,
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "printf 'READY\\n'; read x; echo \"got:$x\"; stty size; sleep 30".into()],
+            cwd: Some("/tmp".into()),
+            drain_on_exit: true,
+            env: vec![("TERM_PROGRAM".into(), "gx".into())],
+            cols: 90,
+            rows: 25,
+            cell_w: 8,
+            cell_h: 16,
+        };
+        let (mut out, mut input) = connect_shell(&spawn).expect("connect");
+        read_until(&mut out, "READY");
+        assert!(knows(id));
+        assert!(shell_pid(id).is_some(), "pid");
+        let mut p = Vec::new();
+        for v in [100u16, 30, 8, 16] {
+            p.extend_from_slice(&v.to_le_bytes());
+        }
+        input.write_all(&frame(RESIZE, &p)).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        input.write_all(&frame(INPUT, b"hello\r")).unwrap();
+        let seen = read_until(&mut out, "30 100");
+        assert!(seen.contains("got:hello"), "{seen}");
+        // A second tab with the same id connects back to the same block.
+        drop((out, input));
+        let (mut again, _in2) = connect_shell(&spawn).expect("reconnect");
+        read_until(&mut again, "got:hello");
+        close_block(id, tabs().lock().unwrap().remove(&id));
+        let mut ctl = Control::connect().unwrap();
+        let sid = ctl.session().unwrap();
+        assert_eq!(ctl.find_block(&sid, id).unwrap(), None, "block closed");
+    }
+
+    /// Closes every vibe block on the server but one: only with REX_TEST_RETAIN=1.
+    #[test]
+    #[ignore]
+    fn retain_keeps_only_the_given_tabs() {
+        if std::env::var_os("REX_TEST_RETAIN").is_none() {
+            return;
+        }
+        let mut ctl = Control::connect().unwrap();
+        let sid = ctl.session().unwrap();
+        let before = ctl.vibe_blocks(&sid).unwrap();
+        let keep = before.first().map(|(id, _)| *id).into_iter().collect::<Vec<_>>();
+        retain(&keep);
+        let after = ctl.vibe_blocks(&sid).unwrap();
+        assert_eq!(after.iter().map(|(id, _)| *id).collect::<Vec<_>>(), keep, "before: {before:?}");
     }
 
     #[test]
