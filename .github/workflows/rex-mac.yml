@@ -1,0 +1,54 @@
+name: Vibe Rex (macOS)
+
+# The fork's own build: unsigned macOS DMGs on every push to the Rex branch.
+# Intel runs too: Apple silicon runners are often short, and the Intel build
+# runs under Rosetta. The upstream four-OS matrix (desktop.yml) is left to manual runs.
+on:
+  push:
+    branches: [rex-backend, main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: rex-mac
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Velopack CLI
+        run: dotnet tool install -g vpk --version 1.3.39-g8d2844f
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: DMG builder
+        run: python -m pip install dmgbuild==2.0.0
+      - name: Rex host tests
+        run: cargo test --locked rex_host -- --test-threads=1
+      - name: Build and package
+        run: python packaging/package.py
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: vibe-rex-${{ matrix.os }}
+          path: |
+            target/packages/*.dmg
+            target/packages/*.zip
+            target/packages/SHA256SUMS-*.txt
+          if-no-files-found: error

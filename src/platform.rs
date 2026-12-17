@@ -266,7 +266,7 @@ pub fn notify(title: String, body: String) {
             SENDER.call_once(|| {
                 let bundled = std::env::current_exe()
                     .is_ok_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"));
-                let _ = notify_rust::set_application(if bundled { "dev.gx.app" } else { "com.apple.Terminal" });
+                let _ = notify_rust::set_application(if bundled { "dev.gx.rex" } else { "com.apple.Terminal" });
             });
         }
         let mut notification = notify_rust::Notification::new();
@@ -279,7 +279,7 @@ pub fn notify(title: String, body: String) {
                     .is_file()
             })
         }) {
-            notification.app_id("dev.gx.app");
+            notification.app_id("dev.gx.rex");
         }
         if let Err(error) = notification.show() {
             eprintln!("gx: couldn't show notification: {error}");

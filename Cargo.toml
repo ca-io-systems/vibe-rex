@@ -80,3 +80,5 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+# Rex as the terminal host (rex_host.rs): its API is WebSockets over a unix socket.
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
