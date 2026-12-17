@@ -553,8 +553,18 @@ fn close_block(id: u64, known: Option<Tab>) {
     }
 }
 
-/// End every vibe block but these (the tabs gx reopened).
+/// At launch, gx names the tabs it reopened and the Vibe Host ends every
+/// other shell. Rex keeps them: a shell is only ended by closing its tab, so a
+/// tab gx couldn't bring back (one in a window with no folder, say) stays in
+/// the `vibe` session, where Rex for Mac, iOS or `rex` can still reach it.
+/// `GX_REX_RETAIN=close` ends them as the Vibe Host would.
 pub fn retain(ids: &[u64]) {
+    if std::env::var("GX_REX_RETAIN").is_ok_and(|v| v == "close") {
+        close_others(ids);
+    }
+}
+
+fn close_others(ids: &[u64]) {
     let Ok(mut ctl) = Control::connect() else { return };
     let Ok(sid) = ctl.session() else { return };
     let Ok(blocks) = ctl.vibe_blocks(&sid) else { return };
@@ -685,7 +695,7 @@ mod tests {
     /// Closes every vibe block on the server but one: only with REX_TEST_RETAIN=1.
     #[test]
     #[ignore]
-    fn retain_keeps_only_the_given_tabs() {
+    fn close_others_keeps_only_the_given_tabs() {
         if std::env::var_os("REX_TEST_RETAIN").is_none() {
             return;
         }
@@ -693,7 +703,7 @@ mod tests {
         let sid = ctl.session().unwrap();
         let before = ctl.vibe_blocks(&sid).unwrap();
         let keep = before.first().map(|(id, _)| *id).into_iter().collect::<Vec<_>>();
-        retain(&keep);
+        close_others(&keep);
         let after = ctl.vibe_blocks(&sid).unwrap();
         assert_eq!(after.iter().map(|(id, _)| *id).collect::<Vec<_>>(), keep, "before: {before:?}");
     }

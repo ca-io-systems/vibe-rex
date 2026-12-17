@@ -20,6 +20,9 @@ hosts every terminal in [Rex](https://superlogical.com/rex)'s server.
   (`~/Library/Application Support/rex/server.sock`, or `REX_SERVER`).
 - `GX_TERMINAL_HOST=vibe` uses the original Vibe Host instead.
 - If Rex can't be reached when a tab opens, that tab falls back to Vibe Host.
+- A shell ends only when you close its tab. Tabs Vibe can't bring back at
+  launch (for example in a window with no folder) keep running in Rex's `vibe`
+  session. `GX_REX_RETAIN=close` ends them at launch instead, as upstream does.
 
 ## Known limits
 
