@@ -385,10 +385,14 @@ pub fn connect_shell(spawn: &Spawn) -> io::Result<(UnixStream, UnixStream)> {
         std::thread::Builder::new()
             .name("gx-rex-data".into())
             .spawn(move || {
-                let _ = data_loop(data, out_ours, &sid, &bid);
+                let mut out = out_ours;
+                let _ = data_loop(data, &mut out, &sid, &bid);
+                // Marked before the tab sees the end of its output, so it
+                // finds the program ended when it asks.
                 if let Some(t) = tabs().lock().unwrap().get_mut(&id) {
                     t.ended = true;
                 }
+                drop(out);
             })?;
     }
     std::thread::Builder::new()
@@ -423,7 +427,7 @@ fn open_data(ticket: &str) -> io::Result<Ws> {
 /// Copy the block's output to the tab. On each snapshot, repaint the tab from
 /// the server's copy of the screen and scrollback, and drop the output that
 /// arrived while that was read (the repaint already has it).
-fn data_loop(mut ws: Ws, mut out: UnixStream, sid: &str, bid: &str) -> io::Result<()> {
+fn data_loop(mut ws: Ws, out: &mut UnixStream, sid: &str, bid: &str) -> io::Result<()> {
     loop {
         match ws.read() {
             Ok(Message::Binary(b)) if b.starts_with(SNAPSHOT_MAGIC) => {
