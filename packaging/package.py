@@ -142,13 +142,13 @@ def report_size(app, arch):
             raise SystemExit(f"{name} should only contain {want}, not {mac_architectures(program)}")
     files = [path for path in app.rglob("*") if path.is_file() and not path.is_symlink()]
     files.sort(key=lambda path: path.stat().st_size, reverse=True)
-    print(f"Vibe.app is {sum(path.stat().st_size for path in files) / 1e6:.1f} MB installed:")
+    print(f"{app.name} is {sum(path.stat().st_size for path in files) / 1e6:.1f} MB installed:")
     for path in files[:5]:
         print(f"  {path.stat().st_size / 1e6:5.1f} MB  {path.relative_to(app)}")
 
 
 def macos(binary, output, version, arch, legal, *, strip_symbols, with_updater=True):
-    app = output / "Vibe.app"
+    app = output / "Vibe Rex.app"
     if app.exists():
         shutil.rmtree(app)
     contents = app / "Contents"
@@ -205,7 +205,7 @@ def macos(binary, output, version, arch, legal, *, strip_symbols, with_updater=T
         shutil.rmtree(app)
         run("ditto", "-x", "-k", portable, output)
         if not app.is_dir():
-            raise SystemExit(f"{portable.name} did not contain Vibe.app")
+            raise SystemExit(f"{portable.name} did not contain {app.name}")
         if not os.environ.get("GX_MACOS_SIGN_APP_IDENTITY"):
             # Unsigned vpk adds UpdateMac after our ad-hoc seal, breaking it; seal again.
             # (Its Portable.zip and update package keep the broken seal: real
@@ -215,10 +215,10 @@ def macos(binary, output, version, arch, legal, *, strip_symbols, with_updater=T
     else:
         archive = output / f"gx-{version}-macos-{arch}.tar.gz"
         with tarfile.open(archive, "w:gz") as file:
-            file.add(app, arcname="Vibe.app")
+            file.add(app, arcname=app.name)
         packages.append(archive)
     report_size(app, arch)
-    dmg = output / f"gx-{version}-macos-{arch}.dmg"
+    dmg = output / f"vibe-rex-{version}-macos-{arch}.dmg"
     build_dmg(app, dmg, icon, version)
     if with_updater:
         notarize_dmg(app, dmg)
@@ -239,7 +239,7 @@ def build_dmg(app, dmg, icon, version):
     except ImportError:
         raise SystemExit("The macOS DMG needs dmgbuild: python3 -m pip install dmgbuild")
     dmg.unlink(missing_ok=True)
-    dmgbuild.build_dmg(str(dmg), f"Vibe {version} Installer", settings={
+    dmgbuild.build_dmg(str(dmg), f"Vibe Rex {version} Installer", settings={
         "files": [str(app)],
         "symlinks": {"Applications": "/Applications"},
         "format": "UDZO",
