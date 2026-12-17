@@ -187,7 +187,7 @@ pub fn open_main_window(workspace: PathBuf, restore: bool, cx: &mut App) -> gpui
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                app_id: Some("dev.gx.app".into()),
+                app_id: Some("dev.gx.rex".into()),
                 titlebar: Some(TitlebarOptions {
                     title: Some("GX".into()),
                     appears_transparent: cfg!(target_os = "macos"),
