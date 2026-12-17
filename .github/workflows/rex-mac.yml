@@ -1,7 +1,8 @@
 name: Vibe Rex (macOS)
 
-# The fork's own build: Apple silicon only, unsigned, on every push to the
-# Rex branch. The upstream four-OS matrix (desktop.yml) is left to manual runs.
+# The fork's own build: unsigned macOS DMGs on every push to the Rex branch.
+# Intel runs too: Apple silicon runners are often short, and the Intel build
+# runs under Rosetta. The upstream four-OS matrix (desktop.yml) is left to manual runs.
 on:
   push:
     branches: [rex-backend, main, master]
@@ -12,7 +13,11 @@ permissions:
 
 jobs:
   mac:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
       CARGO_TERM_COLOR: always
@@ -41,7 +46,7 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
-          name: vibe-rex-macos-arm64
+          name: vibe-rex-${{ matrix.os }}
           path: |
             target/packages/*.dmg
             target/packages/*.zip
