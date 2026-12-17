@@ -19,9 +19,9 @@ import zipfile
 from notices import write_notices
 
 ROOT = Path(__file__).resolve().parent.parent
-APP_ID = "dev.gx.app"
+APP_ID = "dev.gx.rex"
 # Velopack identifies the install by this id (e.g. %LocalAppData%\gx on Windows).
-PACK_ID = "gx"
+PACK_ID = "gx-rex"
 
 
 
@@ -66,7 +66,7 @@ def velopack(system, arch, version, pack_dir, main_exe, output, icon=None, extra
     releases.mkdir(parents=True, exist_ok=True)
     command = [
         vpk, "pack",
-        "--packId", PACK_ID, "--packVersion", version, "--packTitle", "Vibe",
+        "--packId", PACK_ID, "--packVersion", version, "--packTitle", "Vibe Rex",
         "--packAuthors", "gx",
         "--packDir", pack_dir, "--mainExe", main_exe,
         "--channel", channel, "--runtime", channel,
@@ -170,7 +170,7 @@ def macos(binary, output, version, arch, legal, *, strip_symbols, with_updater=T
                 run("sips", "-z", size * scale, size * scale, ROOT / "packaging/icon-1024.png", "--out", iconset / f"icon_{size}x{size}{suffix}.png")
         run("iconutil", "-c", "icns", iconset, "-o", icon)
     info = {
-        "CFBundleName": "Vibe", "CFBundleDisplayName": "Vibe",
+        "CFBundleName": "Vibe Rex", "CFBundleDisplayName": "Vibe Rex",
         "CFBundleIdentifier": APP_ID, "CFBundleExecutable": "gx",
         "CFBundleIconFile": icon.name, "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": version, "CFBundleVersion": version,

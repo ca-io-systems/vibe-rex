@@ -21,7 +21,9 @@ use crate::{
 };
 
 /// The app repository whose GitHub Releases carry the Velopack feed.
-const RELEASES_REPO: &str = "https://github.com/govijr/agent-phone-v2";
+// Vibe Rex fork: updates come from the fork, so an upstream Vibe release never
+// replaces the Rex terminal host.
+const RELEASES_REPO: &str = "https://github.com/ca-io-systems/vibe-rex";
 /// How often a long-running gx looks for a newer release.
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 /// How soon it looks again when it couldn't (offline at launch, say).

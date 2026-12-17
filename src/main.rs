@@ -45,6 +45,7 @@ mod panels;
 mod platform;
 mod procinfo;
 mod pty_host;
+mod rex_host;
 mod registry;
 mod remote;
 mod run;

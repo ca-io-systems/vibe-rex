@@ -125,6 +125,9 @@ mod unix {
 
     /// End a shell (its tab was closed).
     pub fn kill(id: u64) {
+        if crate::rex_host::knows(id) || crate::rex_host::active() {
+            crate::rex_host::kill(id);
+        }
         if let Ok(path) = socket_path() {
             if let Ok(mut s) = UnixStream::connect(path) {
                 let _ = write_frame(&mut s, KILL, &id.to_le_bytes());
@@ -134,6 +137,9 @@ mod unix {
 
     /// End every shell but these (the ones gx reopened).
     pub fn retain(ids: &[u64]) {
+        if crate::rex_host::active() {
+            crate::rex_host::retain(ids);
+        }
         if let Ok(path) = socket_path() {
             if let Ok(mut s) = UnixStream::connect(path) {
                 let _ = write_frame(&mut s, RETAIN, &serde_json::to_vec(ids).unwrap_or_default());
@@ -144,6 +150,12 @@ mod unix {
     /// Start the shell in the host, or connect back to it if it's running.
     /// Returns its output (from the replay on) and where its input goes.
     pub fn connect_shell(spawn: &Spawn) -> io::Result<(UnixStream, UnixStream)> {
+        if crate::rex_host::active() {
+            match crate::rex_host::connect_shell(spawn) {
+                Ok(streams) => return Ok(streams),
+                Err(error) => eprintln!("gx: couldn't host the terminal in Rex, using Vibe Host: {error}"),
+            }
+        }
         let mut out = connect()?;
         write_frame(&mut out, OPEN, &serde_json::to_vec(spawn).map_err(io::Error::other)?)?;
         let mut input = connect()?;
@@ -203,6 +215,9 @@ mod unix {
 
     pub(crate) fn exit_status(id: u64) -> Option<std::process::ExitStatus> {
         use std::os::unix::process::ExitStatusExt;
+        if crate::rex_host::knows(id) {
+            return crate::rex_host::exit_status(id);
+        }
         let mut conn = UnixStream::connect(socket_path().ok()?).ok()?;
         conn.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
         write_frame(&mut conn, STATUS, &id.to_le_bytes()).ok()?;
@@ -213,6 +228,9 @@ mod unix {
     /// The process id of shell `id`'s own program (the shell), once it's started.
     /// None from a host too old to know the request.
     pub(crate) fn shell_pid(id: u64) -> Option<i32> {
+        if crate::rex_host::knows(id) {
+            return crate::rex_host::shell_pid(id);
+        }
         let mut conn = UnixStream::connect(socket_path().ok()?).ok()?;
         conn.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
         write_frame(&mut conn, PID, &id.to_le_bytes()).ok()?;
