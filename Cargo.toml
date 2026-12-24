@@ -26,7 +26,7 @@ which = "6.0.3"
 trash = "5.2"
 notify-rust = "4.11"
 ureq = "3"
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 url = "2.5"
 ttf-parser = "0.25"
 sha2 = "0.10"
